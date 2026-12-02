@@ -1,0 +1,11 @@
+date,region,product,category,units_sold,unit_price,revenue,customers
+2026-01-05,North,Laptop,Electronics,12,850,10200,9
+2026-01-12,South,Headphones,Electronics,45,60,2700,38
+2026-01-19,East,Desk Chair,Furniture,8,220,1760,7
+2026-02-02,West,Coffee Maker,Appliances,20,95,1900,17
+2026-02-09,North,Monitor,Electronics,15,300,4500,12
+2026-02-16,South,Bookshelf,Furniture,6,150,900,5
+2026-03-02,East,Blender,Appliances,18,70,1260,15
+2026-03-09,West,Laptop,Electronics,10,870,8700,8
+2026-03-16,North,Desk Chair,Furniture,11,210,2310,10
+2026-03-23,South,Coffee Maker,Appliances,25,90,2250,21
