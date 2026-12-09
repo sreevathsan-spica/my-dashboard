@@ -61,7 +61,7 @@ if num_cols:
         filtered = filtered[filtered[rng_col].between(*sel)]
 
 # 4. Date range
-if date_cols:
+if date_cols and df[date_cols[0]].notna().any():
     dcol = date_cols[0]
     dmin, dmax = df[dcol].min().date(), df[dcol].max().date()
     dr = st.sidebar.date_input("Date range", (dmin, dmax),
@@ -86,20 +86,24 @@ k4.metric(f"Max {metric}", f"{filtered[metric].max():,.1f}")
 # ───────────────────────── TABS ─────────────────────────
 tab1, tab2, tab3, tab4 = st.tabs(["📈 Overview", "🔬 Explore", "🎛️ What-if", "📋 Data"])
 
+agg = "sum"  # default; overridden by the Overview tab's control
+
 # --- TAB 1: Top-N with click-to-drill-down ---
 with tab1:
     if cat_cols:
         c1, c2, c3 = st.columns(3)
         group = c1.selectbox("Group by", cat_cols)
         agg = c2.radio("Aggregate", ["sum", "mean", "count"], horizontal=True)
-        chart = c3.radio("Chart type", ["Bar", "Pie"], horizontal=True)
+        chart_opts = ["Bar"] if agg == "mean" else ["Bar", "Pie"]
+        chart = c3.radio("Chart type", chart_opts, horizontal=True)
         top_n = st.slider("Show top N", 3, 30, 10)
 
+        y_col = "count" if agg == "count" else f"{agg} of {metric}"
         grouped = (filtered.groupby(group)[metric].agg(agg)
-                   .nlargest(top_n).reset_index())
+                   .nlargest(top_n).rename(y_col).reset_index())
 
         if chart == "Bar":
-            fig = px.bar(grouped, x=group, y=metric, color=metric,
+            fig = px.bar(grouped, x=group, y=y_col, color=y_col,
                          color_continuous_scale="Blues")
             st.caption("👆 Click a bar to drill down")
             event = st.plotly_chart(fig, on_select="rerun", key="bar_click")
@@ -109,7 +113,7 @@ with tab1:
                 st.subheader(f"🔍 Drill-down: {group} = {clicked}")
                 st.dataframe(filtered[filtered[group].astype(str) == str(clicked)])
         else:
-            st.plotly_chart(px.pie(grouped, names=group, values=metric, hole=0.4))
+            st.plotly_chart(px.pie(grouped, names=group, values=y_col, hole=0.4))
     else:
         st.info("No text columns to group by.")
 
@@ -119,8 +123,10 @@ with tab2:
         (c for c in num_cols if c.lower() in ("year", "month")), None)
     if time_col:
         st.subheader("Trend over time")
-        trend = filtered.groupby(time_col)[metric].sum().reset_index()
-        st.plotly_chart(px.line(trend, x=time_col, y=metric, markers=True))
+        trend_label = "count" if agg == "count" else f"{agg} of {metric}"
+        trend = (filtered.groupby(time_col)[metric].agg(agg)
+                 .rename(trend_label).reset_index())
+        st.plotly_chart(px.line(trend, x=time_col, y=trend_label, markers=True))
 
     if len(num_cols) >= 2:
         st.subheader("Relationship explorer")
