@@ -1,6 +1,12 @@
 import streamlit as st
 import pandas as pd
 import plotly.express as px
+import urllib.request
+import xml.etree.ElementTree as ET
+from email.utils import parsedate_to_datetime
+
+NEWS_FEED = "https://news-api.cf.sky.com/feeds/rss/uk.xml"
+MEDIA_NS = "http://search.yahoo.com/mrss/"
 
 st.set_page_config(page_title="Data Dashboard", page_icon="📊", layout="wide")
 
@@ -12,6 +18,37 @@ def load_data(file):
         if "date" in c.lower():
             df[c] = pd.to_datetime(df[c], errors="coerce")
     return df
+
+@st.cache_data(ttl=600)
+def load_news(url=NEWS_FEED, limit=10):
+    """Fetch an RSS feed and return its newest `limit` items."""
+    req = urllib.request.Request(url, headers={"User-Agent": "dashboard-rss-reader"})
+    with urllib.request.urlopen(req, timeout=10) as r:
+        return parse_news(r.read().decode("utf-8", "replace"), limit)
+
+def parse_news(xml_text, limit=10):
+    try:
+        root = ET.fromstring(xml_text)
+    except ET.ParseError:  # feed uses media: without declaring it
+        xml_text = xml_text.replace("<rss ", f'<rss xmlns:media="{MEDIA_NS}" ', 1)
+        root = ET.fromstring(xml_text)
+    tidy = lambda el, tag: " ".join((el.findtext(tag) or "").split())
+    items = []
+    for it in root.iter("item"):
+        thumb = it.find(f"{{{MEDIA_NS}}}thumbnail")
+        try:
+            published = parsedate_to_datetime(tidy(it, "pubDate"))
+        except (TypeError, ValueError):
+            published = None
+        items.append({
+            "title": tidy(it, "title"),
+            "link": tidy(it, "link"),
+            "summary": tidy(it, "description"),
+            "published": published,
+            "image": thumb.get("url") if thumb is not None else None,
+        })
+    items.sort(key=lambda i: (i["published"] is not None, i["published"]), reverse=True)
+    return items[:limit]
 
 uploaded = st.sidebar.file_uploader("📁 Upload your own CSV (optional)", type="csv")
 df = load_data(uploaded if uploaded else "data/data.csv")
@@ -84,7 +121,8 @@ k3.metric(f"Average {metric}", f"{filtered[metric].mean():,.2f}",
 k4.metric(f"Max {metric}", f"{filtered[metric].max():,.1f}")
 
 # ───────────────────────── TABS ─────────────────────────
-tab1, tab2, tab3, tab4 = st.tabs(["📈 Overview", "🔬 Explore", "🎛️ What-if", "📋 Data"])
+tab1, tab2, tab3, tab4, tab5 = st.tabs(
+    ["📈 Overview", "🔬 Explore", "🎛️ What-if", "📋 Data", "📰 News"])
 
 agg = "sum"  # default; overridden by the Overview tab's control
 
@@ -165,3 +203,21 @@ with tab4:
                        filtered.to_csv(index=False), "filtered_data.csv")
     with st.expander("Summary statistics"):
         st.dataframe(filtered.describe())
+
+# --- TAB 5: Top 10 UK headlines from the Sky News RSS feed ---
+with tab5:
+    st.subheader("📰 Top 10 UK news")
+    st.caption("Source: Sky News UK RSS feed · refreshes every 10 minutes")
+    try:
+        news = load_news()
+    except Exception as e:
+        st.error(f"Couldn't load the news feed: {e}")
+        news = []
+    for n, item in enumerate(news, 1):
+        img, text = st.columns([1, 4])
+        if item["image"]:
+            img.image(item["image"], use_container_width=True)
+        when = item["published"].strftime("%a %d %b, %H:%M") if item["published"] else ""
+        text.markdown(f"**{n}. [{item['title']}]({item['link']})**  \n"
+                      f"{item['summary']}  \n:grey[{when}]")
+        st.divider()
